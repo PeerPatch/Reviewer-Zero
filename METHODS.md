@@ -36,25 +36,37 @@ Because different institutions sometimes audit overlapping artifacts, use this c
 
 ---
 
-## Quick Start
+## How to Use Reviewer-Zero
 
-All scripts are **read-only**, **offline by default**, and require **Python 3.9+** (standard library only for `data-colada`, `scrutiny-grim`, `statcheck`, `inspect-sr`, and `pps-crossref`; optional `numpy`, `pypdf`, and `Pillow>=9.1` enable PDF/NumPy-PRNG/image checks).
+### Primary Workflow: Run with Your AI Coding Agent (Recommended)
 
-### 1. Run the Unified Offline Scanner
+You do **not** need to memorize commands or run individual scripts manually. Open this repository alongside your manuscript folder in any AI coding agent that reads `AGENTS.md` (Claude Code, Codex, Cursor, Antigravity, Gemini CLI, etc.) and give a single prompt:
+
+> Check `./my-paper/` following `AGENTS.md` and output the complete audit report using `REPORT_TEMPLATE.md`.
+
+Your AI agent will automatically:
+1. Read your manuscript's abstract, methods, tables, and captions to map the discipline and key claims;
+2. Run **Stage 1 broad screening** across all applicable institutional Skill packs (invoking the offline Python calculators under the hood so numerical, PRNG, statistical, and pixel checks never hallucinate);
+3. Run **Stage 2 deep verification** on every flagged suspect (checking captions/Methods for benign causes, running out-of-sample reconstruction & control comparisons, and generating visual SVG evidence when applicable);
+4. Deliver one standardized, human-readable 6-section report following [REPORT_TEMPLATE.md](REPORT_TEMPLATE.md).
+
+You can also install `skills/paper-self-check/` plus any specific `skills/<institution>/` folder into your agent's global skill directory and invoke `$paper-self-check` or `$eth-sri` directly.
+
+<details>
+<summary>Underlying Offline Calculators (Invoked Automatically by Agents, or Runnable Standalone)</summary>
+
+All scripts are **read-only**, **offline by default**, and require **Python 3.9+** (standard library only for `data-colada`, `scrutiny-grim`, `statcheck`, `inspect-sr`, and `pps-crossref`; optional `numpy`, `pypdf`, and `Pillow>=9.1` enable PDF vector PRNG and image checks).
 
 ```bash
-python3 skills/paper-self-check/scripts/scan.py path/to/your_paper_dir
-```
+# Unified two-stage offline scanner
+python3 skills/paper-self-check/scripts/scan.py path/to/your_paper_dir --evidence-dir ./evidence
 
-The scanner inventories your files, runs every applicable offline institutional checker, and prints a standardized report following [REPORT_TEMPLATE.md](REPORT_TEMPLATE.md) (metadata, executive summary, institutional coverage matrix, `[F-xx]` flagged observations with benign explanations, and reproducibility statement).
-
-### 2. Run Individual Institutional Skills Directly
-
-```bash
-# ETH Zurich SRI Lab · multi-PRNG scan on synthetic curves
+# ETH Zurich SRI Lab · multi-page PDF vector PRNG scan & CSV curve check
+python3 skills/eth-sri/scripts/check.py prng-pdf manuscript.pdf --evidence-dir ./evidence
 python3 skills/eth-sri/scripts/check.py prng-scan skills/eth-sri/assets/example_curves.csv --col fine_seed7 --ref-col bold --mode offset
 
-# Data Colada · constant-offset run scan
+# Data Colada · spreadsheet XML & constant-offset run scan
+python3 skills/data-colada/scripts/check.py xlsx-audit source_data.xlsx
 python3 skills/data-colada/scripts/check.py offset-runs skills/paper-self-check/assets/example.csv A B
 
 # scrutiny · exact GRIM / GRIMMER / DEBIT granularity tests
@@ -72,13 +84,9 @@ python3 skills/pps-crossref/scripts/check.py tortured-phrases manuscript.pdf
 python3 skills/pps-crossref/scripts/check.py doi-check refs.bib --online
 ```
 
-Add `--json` to any command for structured machine-readable output.
+Add `--json` to any command for structured output.
 
-### 3. Use Inside a Coding Agent (Claude Code, Codex, Antigravity, etc.)
-
-Copy `skills/paper-self-check/` together with any needed `skills/<institution>/` folder into your agent's skill directory (or open this repository directly), and prompt:
-
-> Run `$paper-self-check` on `./my-paper/`. Report which institutional methods ran or were skipped, list every flagged discrepancy with benign explanations, and leave all original files untouched.
+</details>
 
 ---
 
