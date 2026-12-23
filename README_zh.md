@@ -37,6 +37,38 @@ Reviewer-Zero 收集了苏黎世联邦理工（ETH Zurich）SRI 实验室等知�
 
 **Every first author should be Reviewer #0.**
 
+## 快速开始与内置核查能力
+
+所有检测脚本均**本地只读、默认离线**，基于 **Python 3.9+**（优先使用标准库；安装可选依赖 `numpy`、`pypdf`、`Pillow` 后支持 PDF、NumPy 伪随机序列与图像核查），按 [REPORT_TEMPLATE.md](REPORT_TEMPLATE.md) 输出带常见无害解释的标准化核查报告。
+
+### 1. 命令行一键离线扫描
+
+```bash
+git clone https://github.com/PeerPatch/Reviewer-Zero.git
+cd Reviewer-Zero
+python3 skills/paper-self-check/scripts/scan.py path/to/your_paper_dir
+```
+
+### 2. 配合 AI 编程助手（Agent）使用
+
+通过 [AGENTS.md](AGENTS.md) 与模块化 [Skill 套装](METHODS.md)，可直接用于 **Claude Code**、**Codex**、**Antigravity**、**Cursor** 等工具。打开本仓库（或将 `skills/` 复制到你的 Agent Skill 目录）后直接指示：
+
+> Run `$paper-self-check` on `./my-paper/` following `AGENTS.md` and `REPORT_TEMPLATE.md`.
+
+### 内置机构与工具 Skill 套装
+
+| Skill 套装 | 参考机构 / 公开工具 | 核查内容 |
+|---|---|---|
+| [`eth-sri`](skills/eth-sri/SKILL.md) | 苏黎世联邦理工 SRI 实验室（ICLR 2027） | 多 PRNG 曲线/偏移/二阶差分扫描、表格均值复算、曲线缩放与基线差核查 |
+| [`data-colada`](skills/data-colada/SKILL.md) | Data Colada | XLSX 公式/计算链/类型审计、恒定偏移连续行、末位数字分布与数值聚集 |
+| [`scrutiny-grim`](skills/scrutiny-grim/SKILL.md) | Brown & Heathers / `scrutiny` | 精确有理数 GRIM、GRIMMER、DEBIT 均值/标准差粒度检验 |
+| [`statcheck`](skills/statcheck/SKILL.md) | Nuijten & Epskamp (`statcheck`) | APA 统计量（`t`、`F`、`r`、`z`、`χ²`）*p* 值复算与显著性结论核对 |
+| [`bik-ori`](skills/bik-ori/SKILL.md) | Elisabeth Bik / ORI / EMBO | 8 方向图像精确查重、dHash 近似查重与背景对比度增强 |
+| [`inspect-sr`](skills/inspect-sr/SKILL.md) | BMJ / Cochrane INSPECT-SR | 样本流守恒、数值/日期约束检验、游程检验与 ML 数据泄漏清单 |
+| [`pps-crossref`](skills/pps-crossref/SKILL.md) | PPS & Crossref / Retraction Watch | 离线扭曲短语检测、LaTeX 引用/标签审计、DOI/撤稿状态核查（须显式 `--online`） |
+
+完整文档索引与独立命令见 [METHODS.md](METHODS.md)，人工逐项核对见[自查清单](CHECKLIST.md)，AI 索引见 [`llms.txt`](llms.txt)。
+
 <a name="参与和许可"></a>
 
 ## 参与共建与许可

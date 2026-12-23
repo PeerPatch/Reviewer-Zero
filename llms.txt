@@ -1,0 +1,36 @@
+# Reviewer-Zero
+
+> Offline, read-only academic paper self-check toolkit and reusable AI Agent Skill packs distilled from publicly documented forensic methods (ETH Zurich SRI Lab, Data Colada, scrutiny/GRIM, statcheck, Elisabeth Bik/ORI, BMJ INSPECT-SR, and PPS/Crossref). Designed for authors auditing their own drafts or published papers and for objective, reproducible peer verification. Never modifies source files, never uploads unpublished manuscripts, and reports observable discrepancies alongside benign explanations.
+
+## Core Documentation
+
+- [README (English)](https://github.com/PeerPatch/Reviewer-Zero/blob/main/README.md): Project overview, use cases, quick start, built-in institutional checks, and contributing guide.
+- [Institutional Methods & Skill Index](https://github.com/PeerPatch/Reviewer-Zero/blob/main/METHODS.md): Complete catalogue of all 7 institutional Skill packs, artifact cross-index, and CLI examples.
+- [AI Agent Operational Manual](https://github.com/PeerPatch/Reviewer-Zero/blob/main/AGENTS.md): Step-by-step Mode A (paper auditing) and Mode B (repository contribution) instructions for coding agents (Claude Code, Codex, Antigravity, Cursor).
+- [Standardized Audit Report Template](https://github.com/PeerPatch/Reviewer-Zero/blob/main/REPORT_TEMPLATE.md): Mandatory 6-section output format (`[F-xx]` findings, institutional coverage matrix, benign explanations, reproducibility statement).
+- [Contributing Guide](https://github.com/PeerPatch/Reviewer-Zero/blob/main/CONTRIBUTING.md): Engineering standards, reproduction scope rules, and neutrality requirements.
+
+## Institutional Skill Packs
+
+- [paper-self-check (Master Orchestrator)](https://github.com/PeerPatch/Reviewer-Zero/blob/main/skills/paper-self-check/SKILL.md): Unified offline scanner (`python3 skills/paper-self-check/scripts/scan.py <paper_dir>`) running all applicable institutional checks in one command.
+- [eth-sri](https://github.com/PeerPatch/Reviewer-Zero/blob/main/skills/eth-sri/SKILL.md): ETH Zurich SRI Lab (ICLR 2027 report) — multi-PRNG curve/offset/2nd-difference scanning, table mean recomputation, curve scaling, and baseline-difference checks.
+- [data-colada](https://github.com/PeerPatch/Reviewer-Zero/blob/main/skills/data-colada/SKILL.md): Data Colada spreadsheet forensics — XLSX formula/calcChain/type-coercion audit, constant-offset runs, terminal-digit distributions, and value clustering.
+- [scrutiny-grim](https://github.com/PeerPatch/Reviewer-Zero/blob/main/skills/scrutiny-grim/SKILL.md): Brown & Heathers / Allard / Jung (`scrutiny`) — exact rational-arithmetic GRIM, GRIMMER, and DEBIT granularity tests.
+- [statcheck](https://github.com/PeerPatch/Reviewer-Zero/blob/main/skills/statcheck/SKILL.md): Nuijten & Epskamp (`statcheck`) — APA statistical reporting (`t`, `F`, `r`, `z`, `χ²`) p-value recomputation and decision-error screening.
+- [bik-ori](https://github.com/PeerPatch/Reviewer-Zero/blob/main/skills/bik-ori/SKILL.md): Elisabeth Bik / ORI / EMBO / QUAREP-LiMi — 8-orientation exact duplicate detection, dHash near-duplicate screening, and contrast enhancement for figures/gels/microscopy.
+- [inspect-sr](https://github.com/PeerPatch/Reviewer-Zero/blob/main/skills/inspect-sr/SKILL.md): BMJ / Cochrane INSPECT-SR & IPD Integrity — flow conservation checks, constraint audits, runs test, and ML train/test leakage checklists.
+- [pps-crossref](https://github.com/PeerPatch/Reviewer-Zero/blob/main/skills/pps-crossref/SKILL.md): Problematic Paper Screener (PPS) & Crossref / Retraction Watch — offline tortured-phrase detection, LaTeX reference/label audit, and explicit `--online` DOI/retraction status lookup.
+
+## Quick Start
+
+- Run offline across a manuscript directory (Python 3.9+, read-only, offline by default):
+  `python3 skills/paper-self-check/scripts/scan.py path/to/your_paper_dir`
+- Add `--json` for machine-readable output or `--online` for explicit Crossref DOI metadata verification.
+- In a coding agent, open the repository (or copy `skills/`) and prompt:
+  `Run $paper-self-check on ./my-paper/ following AGENTS.md and REPORT_TEMPLATE.md.`
+
+## Optional
+
+- [README (中文)](https://github.com/PeerPatch/Reviewer-Zero/blob/main/README_zh.md): Chinese version of the project overview and contributing guide.
+- [Self-Check Checklist (中文)](https://github.com/PeerPatch/Reviewer-Zero/blob/main/CHECKLIST.md): Manual pre-submission verification checklist across 5 categories.
+- [Case Study: Agent-Reflex Figure 4(b)](https://github.com/PeerPatch/Reviewer-Zero/blob/main/cases/agent-reflex.md): Reproducible verification walk-through of PRNG seed 7 curve reconstruction.

@@ -37,6 +37,38 @@ Whether used for self-checks or peer verification, automated screening has clear
 
 **Every first author should be Reviewer #0.**
 
+## Quick Start & Built-in Checks
+
+All checkers are **read-only**, **offline by default**, and run on **Python 3.9+** (standard library first; optional `numpy`, `pypdf`, `Pillow` enable PDF, NumPy-PRNG, and image checks). Output follows [REPORT_TEMPLATE.md](REPORT_TEMPLATE.md) with observable evidence and common benign explanations.
+
+### 1. Run via CLI
+
+```bash
+git clone https://github.com/PeerPatch/Reviewer-Zero.git
+cd Reviewer-Zero
+python3 skills/paper-self-check/scripts/scan.py path/to/your_paper_dir
+```
+
+### 2. Run with an AI Coding Agent
+
+Compatible with **Claude Code**, **Codex**, **Antigravity**, and **Cursor** via [AGENTS.md](AGENTS.md) and modular [Skill packs](METHODS.md). Open this repository (or copy `skills/` into your agent's skill directory) and prompt:
+
+> Run `$paper-self-check` on `./my-paper/` following `AGENTS.md` and `REPORT_TEMPLATE.md`.
+
+### Built-in Institutional Skill Packs
+
+| Skill Pack | Institution / Published Tool | What It Checks |
+|---|---|---|
+| [`eth-sri`](skills/eth-sri/SKILL.md) | ETH Zurich SRI Lab (ICLR 2027) | Multi-PRNG curve/offset/2nd-diff scan, table mean recomputation, curve scaling, baseline diffs |
+| [`data-colada`](skills/data-colada/SKILL.md) | Data Colada | XLSX formula/calcChain/type audit, constant-offset runs, terminal digits, value clustering |
+| [`scrutiny-grim`](skills/scrutiny-grim/SKILL.md) | Brown & Heathers / `scrutiny` | Exact rational-arithmetic GRIM, GRIMMER, and DEBIT granularity checks |
+| [`statcheck`](skills/statcheck/SKILL.md) | Nuijten & Epskamp (`statcheck`) | APA statistical reporting (`t`, `F`, `r`, `z`, `χ²`) *p*-value recomputation |
+| [`bik-ori`](skills/bik-ori/SKILL.md) | Elisabeth Bik / ORI / EMBO | 8-orientation exact duplicates, dHash near-duplicates, contrast enhancement for figures |
+| [`inspect-sr`](skills/inspect-sr/SKILL.md) | BMJ / Cochrane INSPECT-SR | Participant flow conservation, range/date constraints, runs test, ML leakage checklist |
+| [`pps-crossref`](skills/pps-crossref/SKILL.md) | PPS & Crossref / Retraction Watch | Tortured phrases (offline), LaTeX ref/label audit, DOI/retraction lookup (`--online` opt-in) |
+
+See [METHODS.md](METHODS.md) for the full artifact cross-index and individual CLI commands, or [`llms.txt`](llms.txt) for an AI-agent index.
+
 ## Contributing & License
 
 Reviewer-Zero is in its early release, and community contributions are welcome.
