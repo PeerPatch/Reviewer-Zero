@@ -10,7 +10,7 @@ Reviewer-Zero distills publicly documented forensic methods from established res
 - **Strict neutrality**: State only verifiable observations, recomputed values, and published sources. Never infer author intent, output a "fraud probability", or target individuals.
 - **Read-only & offline by default**: Scripts must never modify input files or send manuscript prose/raw data over the network. Any online metadata lookup (e.g., Crossref DOIs) must require an explicit `--online` flag and transmit only public identifiers.
 - **Zero private data or PII**: Never add unpublished manuscripts, private correspondence, real participant IDs, or personal local paths. Scripts must never echo record IDs or raw invalid cell values in stdout/stderr; identify rows/columns/cells by index only.
-- **Language boundary**: Keep `README.md` (and `CHECKLIST.md`) in Chinese. Write all methods (`METHODS.md`), skills (`skills/`), scripts, tests, contribution docs, and templates in **English**.
+- **Language boundary**: Keep `README.md` in English as the default landing page, with `README_zh.md` and `CHECKLIST.md` in Chinese. Write all methods (`METHODS.md`), skills (`skills/`), scripts, tests, contribution docs, and templates in **English**.
 
 ## 2. How to Contribute a Method (Institutional Skill Pack)
 
