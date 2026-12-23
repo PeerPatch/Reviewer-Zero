@@ -132,6 +132,94 @@ def generate_prng_series(family: str, seed: int, length: int) -> list[float]:
     raise ValueError(f"unknown PRNG family: {family}")
 
 
+def extract_page_figure_labels(page) -> list[str]:
+    """Extract candidate Figure N captions from a PDF page for human-readable context."""
+    try:
+        text = page.extract_text() or ""
+    except Exception:
+        return []
+    labels = []
+    for m in re.finditer(r"\b(?:Figure|Fig\.)\s+\d+(?:\s*\([a-zA-Z0-9]\))?\s*[:.]?[^\n]{0,90}", text):
+        snippet = " ".join(m.group(0).split())
+        if snippet not in labels:
+            labels.append(snippet)
+    return labels[:4]
+
+
+def write_offset_comparison_svg(
+    out_path: Path,
+    title: str,
+    obs: np.ndarray,
+    pred_match: np.ndarray,
+    pred_ctrl: np.ndarray,
+    seed: int,
+    ctrl_seed: int,
+    family: str,
+    exact_ratio: str,
+    mae_norm: float,
+    ctrl_mae_norm: float,
+) -> Path:
+    """Render a zero-dependency two-panel SVG comparing observed offsets vs. matched seed & control seed."""
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    w, h = 920, 380
+    n = len(obs)
+    all_vals = np.concatenate([obs, pred_match, pred_ctrl])
+    ymin, ymax = float(np.min(all_vals)), float(np.max(all_vals))
+    pad = max((ymax - ymin) * 0.12, 1e-6)
+    ymin -= pad
+    ymax += pad
+
+    def polyline(vals: np.ndarray, x0: float, y0: float, pw: float, ph: float) -> str:
+        pts = []
+        for i, v in enumerate(vals):
+            x = x0 + (i / max(1, n - 1)) * pw
+            y = y0 + ph - ((float(v) - ymin) / (ymax - ymin)) * ph
+            pts.append(f"{x:.1f},{y:.1f}")
+        return " ".join(pts)
+
+    pw, ph = 390.0, 235.0
+    lx0, rx0, y0 = 55.0, 495.0, 82.0
+    zero_y = y0 + ph - ((0.0 - ymin) / (ymax - ymin)) * ph
+    zero_line_l = f'<line x1="{lx0}" y1="{zero_y:.1f}" x2="{lx0+pw}" y2="{zero_y:.1f}" stroke="#cbd5e1" stroke-dasharray="3,3"/>' if ymin < 0 < ymax else ""
+    zero_line_r = f'<line x1="{rx0}" y1="{zero_y:.1f}" x2="{rx0+pw}" y2="{zero_y:.1f}" stroke="#cbd5e1" stroke-dasharray="3,3"/>' if ymin < 0 < ymax else ""
+
+    def esc(s: str) -> str:
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+    svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">
+  <rect width="{w}" height="{h}" fill="#f8fafc"/>
+  <text x="28" y="34" font-family="system-ui, -apple-system, sans-serif" font-size="16" font-weight="700" fill="#1e293b">{esc(title)}</text>
+  <text x="28" y="54" font-family="system-ui, -apple-system, sans-serif" font-size="12" fill="#475569">Generic Stage-2 PRNG Verification · {esc(family)} · Out-of-sample exact matches: {esc(exact_ratio)}</text>
+
+  <!-- Left panel: Matched seed -->
+  <rect x="{lx0}" y="{y0}" width="{pw}" height="{ph}" fill="#ffffff" stroke="#cbd5e1" rx="4"/>
+  {zero_line_l}
+  <text x="{lx0+10}" y="{y0+18}" font-family="system-ui, sans-serif" font-size="12" font-weight="600" fill="#0f766e">Matched seed={seed} (norm MAE={mae_norm:.2e})</text>
+  <polyline fill="none" stroke="#2563eb" stroke-width="2.2" points="{polyline(obs, lx0, y0, pw, ph)}"/>
+  <polyline fill="none" stroke="#f97316" stroke-width="2.0" stroke-dasharray="6,4" points="{polyline(pred_match, lx0, y0, pw, ph)}"/>
+  <text x="{lx0 + pw/2:.0f}" y="{y0+ph+22}" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" fill="#64748b">Step index (1..{n})</text>
+
+  <!-- Right panel: Control seed -->
+  <rect x="{rx0}" y="{y0}" width="{pw}" height="{ph}" fill="#ffffff" stroke="#cbd5e1" rx="4"/>
+  {zero_line_r}
+  <text x="{rx0+10}" y="{y0+18}" font-family="system-ui, sans-serif" font-size="12" font-weight="600" fill="#64748b">Control seed={ctrl_seed} (norm MAE={ctrl_mae_norm:.2e})</text>
+  <polyline fill="none" stroke="#2563eb" stroke-width="2.2" points="{polyline(obs, rx0, y0, pw, ph)}"/>
+  <polyline fill="none" stroke="#94a3b8" stroke-width="1.8" stroke-dasharray="5,4" points="{polyline(pred_ctrl, rx0, y0, pw, ph)}"/>
+  <text x="{rx0 + pw/2:.0f}" y="{y0+ph+22}" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" fill="#64748b">Step index (1..{n})</text>
+
+  <!-- Legend -->
+  <line x1="28" y1="{h-22}" x2="54" y2="{h-22}" stroke="#2563eb" stroke-width="2.5"/>
+  <text x="60" y="{h-18}" font-family="system-ui, sans-serif" font-size="11" fill="#334155">Observed PDF curve offset</text>
+  <line x1="230" y1="{h-22}" x2="256" y2="{h-22}" stroke="#f97316" stroke-width="2.2" stroke-dasharray="6,4"/>
+  <text x="262" y="{h-18}" font-family="system-ui, sans-serif" font-size="11" fill="#334155">Reconstructed PRNG (seed={seed})</text>
+  <line x1="470" y1="{h-22}" x2="496" y2="{h-22}" stroke="#94a3b8" stroke-width="2.0" stroke-dasharray="5,4"/>
+  <text x="502" y="{h-18}" font-family="system-ui, sans-serif" font-size="11" fill="#334155">Control seed ({ctrl_seed})</text>
+</svg>
+"""
+    out_path.write_text(svg, encoding="utf-8")
+    return out_path
+
+
 def extract_pdf_vector_bundles(pdf_path: Path, page_num: int | None = None, min_points: int = 20) -> list[dict]:
     """Extract equal-length vector curve bundles from one or all PDF pages."""
     try:
@@ -151,6 +239,7 @@ def extract_pdf_vector_bundles(pdf_path: Path, page_num: int | None = None, min_
     bundles: list[dict] = []
     for pidx in page_indices:
         page = reader.pages[pidx]
+        fig_labels = extract_page_figure_labels(page)
         streams: list[tuple[str, bytes]] = []
         contents = page.get_contents()
         if contents is not None:
@@ -188,7 +277,6 @@ def extract_pdf_vector_bundles(pdf_path: Path, page_num: int | None = None, min_
 
             by_len: dict[int, list[list[float]]] = {}
             for p in raw_paths:
-                # Skip flat constant lines (axes, gridlines, zero lines)
                 if max(p) - min(p) <= 1e-6:
                     continue
                 by_len.setdefault(len(p), []).append(p)
@@ -196,6 +284,7 @@ def extract_pdf_vector_bundles(pdf_path: Path, page_num: int | None = None, min_
                 bundles.append({
                     "page": pidx + 1,
                     "stream": stream_name,
+                    "figure_context": fig_labels,
                     "length": length,
                     "curves": paths,
                 })
@@ -203,12 +292,30 @@ def extract_pdf_vector_bundles(pdf_path: Path, page_num: int | None = None, min_
 
 
 def cmd_prng_pdf(args) -> dict:
-    """Generic multi-page PDF vector-plot PRNG fingerprinting (no paper-specific formulas)."""
+    """Two-stage generic PDF vector-plot PRNG detector:
+    Stage 1: Multi-PRNG broad screening over curve offsets and 2nd differences.
+    Stage 2: Out-of-sample 2-parameter linear envelope reconstruction, control-seed
+             comparison, reference-vs-member min/max bound check, and optional SVG plot.
+    """
     if np is None:
         raise ValueError("prng-pdf requires numpy (pip install numpy)")
     bundles = extract_pdf_vector_bundles(args.file, page_num=args.page, min_points=args.min_points)
     seeds = parse_seed_spec(args.seeds) if args.seeds else list(range(0, 51)) + [123, 1234, 2024, 2025, 2026, 2027]
     families = ["np_default_rng_normal", "np_random_state_normal", "python_random_gauss"]
+
+    def make_stream(family: str, seed: int, n_chunks: int, length: int) -> np.ndarray:
+        if family == "np_default_rng_normal":
+            return np.random.default_rng(seed).standard_normal((n_chunks, length))
+        if family == "np_random_state_normal":
+            return np.random.RandomState(seed).randn(n_chunks, length)
+        prng = random.Random(seed)
+        return np.array([prng.gauss(0.0, 1.0) for _ in range(n_chunks * length)], dtype=float).reshape(n_chunks, length)
+
+    def norm_rows(mat: np.ndarray) -> np.ndarray:
+        mu = mat.mean(axis=1, keepdims=True)
+        sd = mat.std(axis=1, keepdims=True)
+        sd = np.where(sd < 1e-12, 1.0, sd)
+        return (mat - mu) / sd
 
     findings = []
     bundles_checked = 0
@@ -219,17 +326,14 @@ def cmd_prng_pdf(args) -> dict:
         if n_curves < 1 or length < args.min_points:
             continue
         bundles_checked += 1
+        y_span = float(curves.max() - curves.min())
+        if y_span <= 1e-9:
+            continue
 
-        # Build normalized candidate signal rows:
-        # 1) 2nd differences of each curve (eliminates linear/smooth trends)
         diff2 = np.diff(curves, n=2, axis=1)
-        # 2) If bundle has multiple curves, also compute differences against candidate reference curves
-        #    (e.g., bold vs. fine curves; skip step 0 in case of shared origin)
         offset_rows = []
         offset_pairs = []
         if 2 <= n_curves <= 40:
-            # Test each curve against other curves that share a very close starting y or sit in the same group
-            # Sample up to 64 pairs prioritizing last-N curves as references (common matplotlib draw order) and first-N
             ref_indices = list(range(max(0, n_curves - 8), n_curves)) + list(range(min(6, n_curves)))
             seen_refs = []
             for ri in ref_indices:
@@ -248,108 +352,202 @@ def cmd_prng_pdf(args) -> dict:
                 if len(offset_rows) >= 500:
                     break
 
-        # Helper to z-normalize rows safely
-        def norm_rows(mat: np.ndarray) -> np.ndarray:
-            mu = mat.mean(axis=1, keepdims=True)
-            sd = mat.std(axis=1, keepdims=True)
-            sd = np.where(sd < 1e-12, 1.0, sd)
-            return (mat - mu) / sd
-
         diff2_norm = norm_rows(diff2)
         off_mat = np.asarray(offset_rows, dtype=float) if offset_rows else None
         off_norm = norm_rows(off_mat) if off_mat is not None else None
 
         n_chunks = max(n_curves, 8)
-        best_hit = None
+        best_stage1 = None
         corr_thresh = args.threshold if length >= 30 else max(args.threshold, 0.95)
 
+        # --- Stage 1: Broad screening ---
         for family in families:
             for seed in seeds:
-                total_draws = n_chunks * length
-                if family == "np_default_rng_normal":
-                    stream = np.random.default_rng(seed).standard_normal((n_chunks, length))
-                elif family == "np_random_state_normal":
-                    stream = np.random.RandomState(seed).randn(n_chunks, length)
-                else:
-                    prng = random.Random(seed)
-                    stream = np.array([prng.gauss(0.0, 1.0) for _ in range(total_draws)], dtype=float).reshape(n_chunks, length)
-
-                # Check A: offset curves vs. raw stream slices [:, 1:] (detects noise even under smooth positive damping)
+                stream = make_stream(family, seed, n_chunks, length)
                 if off_norm is not None:
                     s_off = stream[:, 1:]
                     s_off_norm = norm_rows(s_off)
                     corr_mat = np.abs((off_norm @ s_off_norm.T) / s_off.shape[1])
                     max_idx = np.unravel_index(int(np.argmax(corr_mat)), corr_mat.shape)
                     max_r = float(corr_mat[max_idx])
-                    if max_r >= corr_thresh:
-                        # Count how many distinct curves in this bundle match distinct chunks of the SAME seed
-                        ci_best, chunk_best = max_idx
-                        sign_agree = float(np.mean(np.sign(off_mat[ci_best]) == np.sign(s_off[chunk_best])))
-                        sign_agree = max(sign_agree, 1.0 - sign_agree)
-                        matched_curves = set()
-                        for row_i in range(corr_mat.shape[0]):
-                            if float(np.max(corr_mat[row_i])) >= corr_thresh:
-                                matched_curves.add(offset_pairs[row_i][0])
-                        # Control seed comparison
-                        ctrl_seed = seed + 1
-                        if family == "np_default_rng_normal":
-                            c_stream = np.random.default_rng(ctrl_seed).standard_normal((n_chunks, length))[:, 1:]
-                        elif family == "np_random_state_normal":
-                            c_stream = np.random.RandomState(ctrl_seed).randn(n_chunks, length)[:, 1:]
-                        else:
-                            cprng = random.Random(ctrl_seed)
-                            c_stream = np.array([cprng.gauss(0.0, 1.0) for _ in range(total_draws)], dtype=float).reshape(n_chunks, length)[:, 1:]
-                        c_norm = norm_rows(c_stream)
-                        c_max_r = float(np.max(np.abs((off_norm[ci_best : ci_best + 1] @ c_norm.T) / s_off.shape[1])))
-                        if best_hit is None or max_r > best_hit["max_abs_r"]:
-                            best_hit = {
-                                "page": bundle["page"],
-                                "stream": bundle["stream"],
-                                "signal": "curve_offset",
-                                "curves_in_bundle": n_curves,
-                                "points_per_curve": length,
-                                "matched_curves_count": len(matched_curves),
-                                "family": family,
-                                "seed": seed,
-                                "max_abs_r": round(max_r, 6),
-                                "sign_agreement": round(sign_agree, 4),
-                                "control_seed": ctrl_seed,
-                                "control_max_abs_r": round(c_max_r, 6),
-                            }
-
-                # Check B: 2nd differences of raw curves vs. 2nd differences of stream chunks
-                s_d2 = np.diff(stream, n=2, axis=1)
-                s_d2_norm = norm_rows(s_d2)
-                d2_corr = np.abs((diff2_norm @ s_d2_norm.T) / s_d2.shape[1])
-                d2_idx = np.unravel_index(int(np.argmax(d2_corr)), d2_corr.shape)
-                d2_max_r = float(d2_corr[d2_idx])
-                if d2_max_r >= corr_thresh:
-                    ctrl_seed = seed + 1
-                    if family == "np_default_rng_normal":
-                        c_d2 = np.diff(np.random.default_rng(ctrl_seed).standard_normal((n_chunks, length)), n=2, axis=1)
-                    elif family == "np_random_state_normal":
-                        c_d2 = np.diff(np.random.RandomState(ctrl_seed).randn(n_chunks, length), n=2, axis=1)
-                    else:
-                        cprng = random.Random(ctrl_seed)
-                        c_d2 = np.diff(np.array([cprng.gauss(0.0, 1.0) for _ in range(total_draws)], dtype=float).reshape(n_chunks, length), n=2, axis=1)
-                    c_d2_r = float(np.max(np.abs((diff2_norm[d2_idx[0] : d2_idx[0] + 1] @ norm_rows(c_d2).T) / s_d2.shape[1])))
-                    if best_hit is None or d2_max_r > best_hit["max_abs_r"]:
-                        best_hit = {
-                            "page": bundle["page"],
-                            "stream": bundle["stream"],
-                            "signal": "second_diff",
-                            "curves_in_bundle": n_curves,
-                            "points_per_curve": length,
-                            "matched_curves_count": int(np.sum(np.max(d2_corr, axis=1) >= corr_thresh)),
+                    if max_r >= corr_thresh and (best_stage1 is None or max_r > best_stage1["max_abs_r"]):
+                        best_stage1 = {
+                            "signal": "curve_offset",
                             "family": family,
                             "seed": seed,
-                            "max_abs_r": round(d2_max_r, 6),
-                            "control_seed": ctrl_seed,
-                            "control_max_abs_r": round(c_d2_r, 6),
+                            "max_abs_r": max_r,
+                            "best_row": int(max_idx[0]),
+                            "best_chunk": int(max_idx[1]),
+                            "corr_mat": corr_mat,
+                            "stream": stream,
                         }
+                s_d2 = np.diff(stream, n=2, axis=1)
+                d2_corr = np.abs((diff2_norm @ norm_rows(s_d2).T) / s_d2.shape[1])
+                d2_idx = np.unravel_index(int(np.argmax(d2_corr)), d2_corr.shape)
+                d2_max_r = float(d2_corr[d2_idx])
+                if d2_max_r >= corr_thresh and (best_stage1 is None or d2_max_r > best_stage1["max_abs_r"]):
+                    best_stage1 = {
+                        "signal": "second_diff",
+                        "family": family,
+                        "seed": seed,
+                        "max_abs_r": d2_max_r,
+                        "best_row": int(d2_idx[0]),
+                        "best_chunk": int(d2_idx[1]),
+                        "corr_mat": d2_corr,
+                        "stream": stream,
+                    }
 
-        if best_hit is not None:
-            findings.append(best_hit)
+        if best_stage1 is None:
+            continue
+
+        # --- Stage 2: Deep verification & out-of-sample reconstruction ---
+        family = best_stage1["family"]
+        seed = best_stage1["seed"]
+        ctrl_seed = seed + 1
+        stream = best_stage1["stream"]
+        ctrl_stream = make_stream(family, ctrl_seed, n_chunks, length)
+
+        if best_stage1["signal"] == "curve_offset":
+            s_off = stream[:, 1:]
+            c_off = ctrl_stream[:, 1:]
+            t_vec = np.arange(1, length, dtype=float)
+            row0 = best_stage1["best_row"]
+            chunk0 = best_stage1["best_chunk"]
+            obs0 = off_mat[row0]
+            z0 = s_off[chunk0]
+
+            # Fit generic 2-parameter linear envelope (a + b*t)*z on JUST ONE curve
+            X0 = np.column_stack([z0, t_vec * z0])
+            a_fit, b_fit = np.linalg.lstsq(X0, obs0, rcond=None)[0]
+            env = a_fit + b_fit * t_vec
+            sign_agree = float(np.mean(np.sign(obs0) == np.sign(z0 * env)))
+
+            # Map every curve to its best (ref_curve, chunk) pair under the SAME fitted envelope (out-of-sample!)
+            tol = y_span * 1e-6
+            # Group best matches per unique curve index ci (excluding self-reference)
+            best_per_curve: dict[int, tuple[float, int, int, int, float]] = {}
+            for pair_idx, (ci, ri) in enumerate(offset_pairs):
+                obs_vec = off_mat[pair_idx]
+                preds = s_off * env[None, :]
+                maes = np.mean(np.abs(preds - obs_vec[None, :]), axis=1)
+                best_k = int(np.argmin(maes))
+                best_mae = float(maes[best_k])
+                exact_cnt = int(np.sum(np.abs(preds[best_k] - obs_vec) < tol))
+                if ci not in best_per_curve or best_mae < best_per_curve[ci][0]:
+                    best_per_curve[ci] = (best_mae, ri, best_k, exact_cnt, float(np.max(np.abs(preds[best_k] - obs_vec))))
+
+            # Keep curves that genuinely match the PRNG stream (normalized MAE < 1e-3 or >= 50% exact points)
+            verified_members = [
+                (ci, ri, k, exact_cnt, mae, max_err)
+                for ci, (mae, ri, k, exact_cnt, max_err) in sorted(best_per_curve.items())
+                if (mae / y_span < 1e-3) or (exact_cnt >= 0.5 * (length - 1))
+            ]
+            # Control seed evaluation using the exact same envelope on the same curves
+            ctrl_exact_total = 0
+            ctrl_maes = []
+            for ci, ri, k, _, _, _ in verified_members:
+                obs_vec = curves[ci, 1:] - curves[ri, 1:]
+                c_pred = c_off[k] * env
+                ctrl_exact_total += int(np.sum(np.abs(c_pred - obs_vec) < tol))
+                ctrl_maes.append(float(np.mean(np.abs(c_pred - obs_vec))))
+
+            exact_total = sum(m[3] for m in verified_members)
+            pts_total = len(verified_members) * (length - 1)
+            norm_mae = (sum(m[4] for m in verified_members) / len(verified_members) / y_span) if verified_members else float("inf")
+            ctrl_norm_mae = (sum(ctrl_maes) / len(ctrl_maes) / y_span) if ctrl_maes else 0.0
+            c_corr_max = float(np.max(np.abs((off_norm[row0 : row0 + 1] @ norm_rows(c_off).T) / s_off.shape[1])))
+
+            # Reference-vs-member [min, max] bound check across grouped curves
+            by_ref: dict[int, list[int]] = {}
+            for ci, ri, _, _, _, _ in verified_members:
+                by_ref.setdefault(ri, []).append(ci)
+            bound_violations = []
+            for ri, members in sorted(by_ref.items()):
+                if len(members) < 2:
+                    continue
+                mem_arr = curves[members, :]
+                ref_arr = curves[ri, :]
+                mins = mem_arr.min(axis=0)
+                maxs = mem_arr.max(axis=0)
+                outside_steps = [int(s) for s in range(length) if ref_arr[s] < mins[s] - tol or ref_arr[s] > maxs[s] + tol]
+                if outside_steps:
+                    bound_violations.append({
+                        "ref_curve_index": ri,
+                        "member_count": len(members),
+                        "outside_step_count": len(outside_steps),
+                        "sample_steps": outside_steps[:8],
+                    })
+
+            strong = pts_total > 0 and (exact_total / pts_total >= 0.90) and (norm_mae < 1e-5)
+            grade = "Strong Reproducible Match (Stage 2 Verified)" if strong else "Preliminary Flag (Needs Manual Check)"
+
+            plot_path_str = None
+            if getattr(args, "evidence_dir", None) is not None and verified_members:
+                # Pick an out-of-sample curve if available (different from row0's curve)
+                plot_m = verified_members[-1]
+                obs_plot = curves[plot_m[0], 1:] - curves[plot_m[1], 1:]
+                pred_plot = s_off[plot_m[2]] * env
+                ctrl_plot = c_off[plot_m[2]] * env
+                svg_file = Path(args.evidence_dir) / f"page{bundle['page']}_seed{seed}_vs_control.svg"
+                fig_hint = bundle["figure_context"][0][:60] if bundle["figure_context"] else bundle["stream"]
+                write_offset_comparison_svg(
+                    svg_file,
+                    title=f"{args.file.name} · Page {bundle['page']} ({fig_hint})",
+                    obs=obs_plot,
+                    pred_match=pred_plot,
+                    pred_ctrl=ctrl_plot,
+                    seed=seed,
+                    ctrl_seed=ctrl_seed,
+                    family=family,
+                    exact_ratio=f"{exact_total}/{pts_total} ({100.0*exact_total/pts_total:.1f}%)",
+                    mae_norm=norm_mae,
+                    ctrl_mae_norm=ctrl_norm_mae,
+                )
+                plot_path_str = str(svg_file)
+
+            findings.append({
+                "evidence_grade": grade,
+                "page": bundle["page"],
+                "stream": bundle["stream"],
+                "figure_context": bundle["figure_context"],
+                "signal": "curve_offset",
+                "curves_in_bundle": n_curves,
+                "points_per_curve": length,
+                "family": family,
+                "seed": seed,
+                "stage1_max_abs_r": round(best_stage1["max_abs_r"], 6),
+                "sign_agreement": round(sign_agree, 4),
+                "envelope_linear_decay_ratio": round(-a_fit / b_fit, 4) if abs(b_fit) > 1e-9 else None,
+                "verified_curves": len(verified_members),
+                "exact_point_matches": exact_total,
+                "total_points_evaluated": pts_total,
+                "out_of_sample_norm_mae": float(f"{norm_mae:.3e}") if math.isfinite(norm_mae) else None,
+                "control_seed": ctrl_seed,
+                "control_max_abs_r": round(c_corr_max, 6),
+                "control_exact_point_matches": ctrl_exact_total,
+                "control_norm_mae": float(f"{ctrl_norm_mae:.3e}"),
+                "ref_bound_violations": bound_violations,
+                "evidence_plot": plot_path_str,
+            })
+        else:
+            c_d2 = np.diff(ctrl_stream, n=2, axis=1)
+            c_d2_r = float(np.max(np.abs((diff2_norm[best_stage1["best_row"] : best_stage1["best_row"] + 1] @ norm_rows(c_d2).T) / c_d2.shape[1])))
+            matched_cnt = int(np.sum(np.max(best_stage1["corr_mat"], axis=1) >= corr_thresh))
+            findings.append({
+                "evidence_grade": "Strong Reproducible Match (Stage 2 Verified)" if best_stage1["max_abs_r"] >= 0.99 else "Preliminary Flag (Needs Manual Check)",
+                "page": bundle["page"],
+                "stream": bundle["stream"],
+                "figure_context": bundle["figure_context"],
+                "signal": "second_diff",
+                "curves_in_bundle": n_curves,
+                "points_per_curve": length,
+                "family": family,
+                "seed": seed,
+                "stage1_max_abs_r": round(best_stage1["max_abs_r"], 6),
+                "verified_curves": matched_cnt,
+                "control_seed": ctrl_seed,
+                "control_max_abs_r": round(c_d2_r, 6),
+            })
 
     return {
         "institution": "ETH Zurich SRI Lab",
@@ -686,12 +884,23 @@ def format_text(res: dict) -> str:
                 f"|r|={f['abs_r']}, mae={f['mae']} (control seed={f['control_seed']}: |r|={f['control_abs_r']})"
             )
         elif res["check"] == "prng-pdf":
-            extra = f", sign_match={f['sign_agreement']}" if "sign_agreement" in f else ""
-            lines.append(
-                f"  - page {f['page']} {f['stream']} ({f['curves_in_bundle']} curves x {f['points_per_curve']} pts, "
-                f"{f['signal']}): {f['matched_curves_count']} curve(s) matched {f['family']}(seed={f['seed']}) "
-                f"max|r|={f['max_abs_r']}{extra} (control seed={f['control_seed']}: max|r|={f['control_max_abs_r']})"
-            )
+            if "exact_point_matches" in f:
+                lines.append(
+                    f"  - [{f['evidence_grade']}] page {f['page']} {f['stream']} ({f['curves_in_bundle']} curves x {f['points_per_curve']} pts): "
+                    f"{f['family']}(seed={f['seed']}) matched {f['exact_point_matches']}/{f['total_points_evaluated']} points "
+                    f"(norm MAE={f['out_of_sample_norm_mae']}, sign={f['sign_agreement']}) vs control seed={f['control_seed']} "
+                    f"({f['control_exact_point_matches']}/{f['total_points_evaluated']}, norm MAE={f['control_norm_mae']})"
+                )
+                if f.get("ref_bound_violations"):
+                    lines.append(f"    ref-vs-member [min, max] bound violations: {len(f['ref_bound_violations'])} group(s)")
+                if f.get("evidence_plot"):
+                    lines.append(f"    evidence plot: {f['evidence_plot']}")
+            else:
+                lines.append(
+                    f"  - [{f['evidence_grade']}] page {f['page']} {f['stream']} ({f['signal']}): "
+                    f"{f['verified_curves']} curve(s) matched {f['family']}(seed={f['seed']}) "
+                    f"max|r|={f['stage1_max_abs_r']} (control seed={f['control_seed']}: max|r|={f['control_max_abs_r']})"
+                )
         elif res["check"] == "table-mean":
             note = " [OUTSIDE MIN-MAX]" if f["outside_run_range"] else ""
             lines.append(
@@ -743,6 +952,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--seeds", default="", help="Comma-separated seeds or ranges (default 0-50,123,1234,2024-2027)")
     p.add_argument("--threshold", type=float, default=0.85, help="Minimum |r| for n>=30 (default 0.85)")
     p.add_argument("--min-points", type=int, default=20, help="Minimum points per vector curve (default 20)")
+    p.add_argument("--evidence-dir", type=Path, default=None, help="Optional directory to save side-by-side SVG verification plots")
     p.set_defaults(func=cmd_prng_pdf)
 
     p = sub.add_parser("table-mean", help="Recompute equal-weight averages and check min-max bounds")

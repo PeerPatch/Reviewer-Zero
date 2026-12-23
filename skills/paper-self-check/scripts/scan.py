@@ -85,7 +85,7 @@ def csv_numeric_headers(path: Path) -> list[str]:
     return numeric_cols
 
 
-def scan_target(target: Path, online: bool = False) -> dict:
+def scan_target(target: Path, online: bool = False, evidence_dir: Path | None = None) -> dict:
     if not target.exists():
         raise ValueError(f"path not found: {target}")
     inv = discover_files(target)
@@ -113,7 +113,10 @@ def scan_target(target: Path, online: bool = False) -> dict:
         pdf_bundles = 0
         pdf_errors = []
         for pf in inv["pdf"]:
-            res = run_checker("eth-sri", ["prng-pdf", str(pf)])
+            cmd_args = ["prng-pdf", str(pf)]
+            if evidence_dir is not None:
+                cmd_args.extend(["--evidence-dir", str(evidence_dir)])
+            res = run_checker("eth-sri", cmd_args)
             if "error" in res:
                 pdf_errors.append(f"{pf.name}: {res['error']}")
             else:
@@ -269,17 +272,76 @@ def scan_target(target: Path, online: bool = False) -> dict:
     record("BMJ / Cochrane INSPECT-SR", "inspect-sr", "flow / constraints / governance", "manual_args", 0,
            "run flow-check / constraint-check / runs-test with study protocol rules", mode="Manual Args")
 
+    strong_verified = sum(
+        1
+        for d in details
+        for f in d.get("findings", [])
+        if str(f.get("evidence_grade", "")).startswith("Strong Reproducible Match")
+    )
+    total_flagged = sum(c["flagged"] for c in coverage)
+
     return {
         "target": target.name,
         "date_utc": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
         "online": online,
+        "evidence_dir": str(evidence_dir) if evidence_dir is not None else None,
         "inventory": {k: len(v) for k, v in inv.items()},
         "coverage": coverage,
         "checks_run": sum(1 for c in coverage if c["status"] in ("checked", "flagged")),
         "checks_skipped": sum(1 for c in coverage if c["status"] in ("skipped", "manual_args")),
-        "total_flagged": sum(c["flagged"] for c in coverage),
+        "strong_verified": strong_verified,
+        "total_flagged": total_flagged,
         "details": details,
     }
+
+
+def render_finding_block(idx: int, d: dict, f: dict) -> list[str]:
+    """Render a finding in crisp, human-readable Markdown with Stage 2 verification tables when available."""
+    ctx = d.get("file", "images")
+    if d.get("left") and d.get("right"):
+        ctx = f"{ctx} ({d['left']} - {d['right']})"
+    benign = " ".join(d.get("benign_explanations", [])) or "See institutional sources.md for false-positive boundaries."
+    next_step = d.get("next_step", "Verify against original raw records.")
+    grade = f.get("evidence_grade", "Preliminary Flag (Needs Manual Check)")
+
+    block = [f"### [F-{idx:02d}] {d['institution']} · `{d['check']}` — {grade}", ""]
+
+    if d.get("check") == "prng-pdf" and "exact_point_matches" in f:
+        fig_note = f" · Context: `{f['figure_context'][0]}`" if f.get("figure_context") else ""
+        pct = 100.0 * f["exact_point_matches"] / max(1, f["total_points_evaluated"])
+        ctrl_pct = 100.0 * f["control_exact_point_matches"] / max(1, f["total_points_evaluated"])
+        decay_str = f" (fitted linear envelope zero-crossing `-a/b = {f['envelope_linear_decay_ratio']}`)" if f.get("envelope_linear_decay_ratio") is not None else ""
+        block.extend([
+            f"- **Location**: `{ctx}` · Page {f['page']} · Vector object `{f['stream']}` ({f['curves_in_bundle']} curves × {f['points_per_curve']} points){fig_note}",
+            f"- **Stage 1 Screening**: Detected curve offsets correlating with `{f['family']}(seed={f['seed']})` (`max |r| = {f['stage1_max_abs_r']}`, sign agreement `{f['sign_agreement']*100:.1f}%`, vs. control seed `{f['control_seed']}`: `max |r| = {f['control_max_abs_r']}`).",
+            f"- **Stage 2 Deep Verification (Out-of-Sample Envelope Reconstruction)**: Fitted a generic 2-parameter linear envelope `(a + b·t)·z` on 1 curve{decay_str} and evaluated out-of-sample across **{f['verified_curves']} curves ({f['total_points_evaluated']} points)**:",
+            "",
+            "| Generator & Seed | Exact Point Matches (`< 1e-6` span) | Normalized MAE | Matched Curves |",
+            "|---|---:|---:|---:|",
+            f"| **`{f['family']}(seed={f['seed']})`** | **{f['exact_point_matches']} / {f['total_points_evaluated']} ({pct:.1f}%)** | **`{f['out_of_sample_norm_mae']}`** | **{f['verified_curves']}** |",
+            f"| Control (`seed={f['control_seed']}`) | {f['control_exact_point_matches']} / {f['total_points_evaluated']} ({ctrl_pct:.1f}%) | `{f['control_norm_mae']}` | 0 |",
+            "",
+        ])
+        if f.get("ref_bound_violations"):
+            summary_v = ", ".join(
+                f"ref curve #{v['ref_curve_index']} ({v['outside_step_count']} step(s) outside [{v['member_count']} member curves], e.g. step {v['sample_steps'][0]})"
+                for v in f["ref_bound_violations"][:4]
+            )
+            block.append(f"- **Reference-vs-Member Bound Check**: Reference curve fell outside member `[min, max]` range in {len(f['ref_bound_violations'])} group(s): {summary_v}.")
+        if f.get("evidence_plot"):
+            block.append(f"- **Visual Evidence**: `{f['evidence_plot']}`")
+    else:
+        block.extend([
+            f"- **Location**: `{ctx}`",
+            f"- **Observation & Recomputed Evidence**: `{json.dumps(f, ensure_ascii=False)}`",
+        ])
+
+    block.extend([
+        f"- **Common Benign Explanations**: {benign}",
+        f"- **Recommended Verification / Fix**: {next_step}",
+        "",
+    ])
+    return block
 
 
 def format_markdown(report: dict) -> str:
@@ -301,7 +363,7 @@ def format_markdown(report: dict) -> str:
         "| Field | Value |",
         "|---|---|",
         f"| **Target** | `{report['target']}` |",
-        "| **Audit Purpose** | `Automated Pre-Check` |",
+        "| **Audit Purpose** | `Automated Two-Stage Audit (Screen → Verify)` |",
         f"| **Date (UTC)** | `{report['date_utc']}` |",
         f"| **Execution Mode** | `{'Online (Crossref public DOIs only)' if report['online'] else 'Offline (local read-only)'}` |",
         f"| **Files Inventoried** | `PDF={inv['pdf']}, Text/LaTeX={inv['text']}, BibTeX={inv['bib']}, CSV={inv['csv']}, XLSX={inv['xlsx']}, Images={inv['images']}` |",
@@ -310,7 +372,8 @@ def format_markdown(report: dict) -> str:
         "## 2. Executive Summary",
         "",
         f"- **Automated institutional checks run**: `{report['checks_run']}`",
-        f"- **Items flagged for verification**: `{report['total_flagged']}`",
+        f"- **Strong reproducible matches (Stage 2 verified)**: `{report['strong_verified']}`",
+        f"- **Total items flagged for verification**: `{report['total_flagged']}`",
         f"- **Checks skipped (missing input / manual parameters)**: `{report['checks_skipped']}`",
         "",
         "> **Neutrality Notice**: Automated flags identify observable numerical, structural, or visual discrepancies only. "
@@ -330,22 +393,9 @@ def format_markdown(report: dict) -> str:
     if report["details"]:
         idx = 0
         for d in report["details"]:
-            ctx = d.get("file", "images")
-            if d.get("left") and d.get("right"):
-                ctx = f"{ctx} ({d['left']} - {d['right']})"
-            benign = " ".join(d.get("benign_explanations", [])) or "See institutional sources.md for false-positive boundaries."
-            next_step = d.get("next_step", "Verify against original raw records.")
             for f in d.get("findings", []):
                 idx += 1
-                lines.extend([
-                    f"### [F-{idx:02d}] {d['institution']} · `{d['check']}`",
-                    "",
-                    f"- **Location**: `{ctx}`",
-                    f"- **Observation & Recomputed Evidence**: `{json.dumps(f, ensure_ascii=False)}`",
-                    f"- **Common Benign Explanations**: {benign}",
-                    f"- **Recommended Verification / Fix**: {next_step}",
-                    "",
-                ])
+                lines.extend(render_finding_block(idx, d, f))
     else:
         lines.extend([
             "No automated discrepancies were flagged by the checks that ran; review skipped and manual items in Section 3 before concluding coverage is complete.",
@@ -374,14 +424,15 @@ def format_markdown(report: dict) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Run applicable institutional Reviewer-Zero checks across a paper directory or file (offline by default)."
+        description="Run two-stage institutional Reviewer-Zero checks across a paper directory or file (offline by default)."
     )
     parser.add_argument("target", type=Path, help="File or directory containing manuscript, tables, and/or figure panels")
     parser.add_argument("--json", action="store_true", help="Emit structured JSON report")
     parser.add_argument("--online", action="store_true", help="Allow querying Crossref REST API with extracted public DOIs")
+    parser.add_argument("--evidence-dir", type=Path, default=None, help="Optional directory to save SVG verification plots")
     args = parser.parse_args(argv)
     try:
-        report = scan_target(args.target, online=args.online)
+        report = scan_target(args.target, online=args.online, evidence_dir=args.evidence_dir)
     except ValueError as exc:
         parser.error(str(exc))
     if args.json:

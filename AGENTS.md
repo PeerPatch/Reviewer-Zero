@@ -42,10 +42,10 @@ When a user asks you to check their own manuscript or verify a published paper u
 - Inspect the user's target path (PDF, CSV, XLSX, images, `.tex`, `.bib`, code/logs). Never modify source files.
 - Identify the paper's discipline (`ML/CS`, `Biomed/Clinical`, `Social/Psych`, or `General`) and explicitly note which raw materials are **missing** (e.g., no raw training logs, no uncropped blots, no source spreadsheets).
 
-### Step 2 — Run the Unified Offline Scanner First (Mandatory)
-- Always run the deterministic scanner before doing any manual/LLM reading:
+### Step 2 — Run the Two-Stage Offline Scanner First (Mandatory)
+- Always run the deterministic two-stage scanner (Stage 1 broad screening → Stage 2 deep verification & visual evidence) before doing any manual/LLM reading:
   ```bash
-  python3 skills/paper-self-check/scripts/scan.py <target_path> --json
+  python3 skills/paper-self-check/scripts/scan.py <target_path> --evidence-dir ./evidence --json
   ```
 - Only add `--online` if the user explicitly asks to verify public DOIs against Crossref.
 
